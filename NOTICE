@@ -1,0 +1,14 @@
+PixelRemoteControl development prototype
+
+This project includes the unmodified scrcpy-server v5.0.1 binary from Genymobile/scrcpy.
+Project: https://github.com/Genymobile/scrcpy
+Pinned release: https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1
+License: Apache License 2.0; see LICENSES/scrcpy-Apache-2.0.txt.
+The pinned binary's SHA-256 and source URL are recorded in Tools/dependencies.lock.json.
+
+ADB is discovered from the user's existing Android SDK or Homebrew installation.
+Google's precompiled Platform-Tools are not included in this application bundle.
+
+Video fixtures are original synthetic test patterns generated locally using the
+external FFmpeg/libx264 tools by scripts/generate-video-fixture.py.
+No FFmpeg or libx264 executable or library is bundled with this application.

@@ -1,0 +1,64 @@
+# Pixel Mirror
+
+<img src="Assets/AppIcon.png" width="128" alt="Pixel Mirror 图标：蓝色底座上层叠的 Pixel 手机玻璃轮廓">
+
+在 Mac 上显示和操作 Pixel 的原生应用。AppKit 窗口、VideoToolbox 视频解码，基于锁定版本的 scrcpy-server 5.0.1。当前版本 **0.3.0**，仍在完善完整输入、音频和无线连接等能力。
+
+## 安装
+
+从 [GitHub Release v0.3.0](https://github.com/ihatetheworld-ckl/PixelRemoteControl/releases/tag/v0.3.0) 下载 DMG，将 **Pixel Mirror** 拖入 **Applications**，然后从“应用程序”打开。也提供 ZIP 和 `SHA256SUMS`。
+
+需要 macOS 14 或更新版本；本次预编译包仅提供 Apple Silicon（arm64）版本。应用目前使用 ad-hoc 签名，尚未进行 Developer ID 签名和公证。
+
+ADB 不随应用打包，需已有 Android SDK Platform-Tools 或 Homebrew `android-platform-tools`。应用优先发现现有 SDK/Brew 路径；不会为连接设备而重启共享 ADB Server。
+
+## 使用
+
+1. 用 USB 连接 Pixel，开启 USB 调试，在手机上允许这台 Mac。
+2. 刷新设备、选择 Pixel，再点击“连接”。连接前不会自动启动手机端镜像。
+3. 鼠标支持点击、拖动、滚轮；右键返回。键盘目前支持基础 ASCII，中文仍需使用手机输入法。
+4. 鼠标停在镜像顶部后，**同一窗口外壳向上延伸出工具栏**；移开后平滑收回，视频位置不变。快速移入、移出时保留动画速度，菜单和拖动期间保持展开。窗口边框和视频共用连续圆角轮廓，并适配系统“减少动态效果”。
+5. ⌘1 主页，⌘2 多任务，⌘[ 返回，⌘R 旋转；更多操作在工具栏和 Mac 菜单栏“设备”中。
+
+无需手机时，可从“设备 → 播放离线样本”检查显示和窗口动画；样本是本地合成视频，不含手机内容。
+
+![同一外壳向上延伸工具栏，图中为合成测试视频](docs/images/pixelmirror-unified-toolbar.png)
+
+## 构建与安装到本机
+
+需要包含 Swift 6 的 Xcode Command Line Tools。
+
+```sh
+bash scripts/test.sh
+bash scripts/build-app.sh
+bash scripts/package-release.sh
+bash scripts/install-local.sh
+```
+
+构建和签名在本地缓存 `/private/tmp/PixelRemoteControl-build` 中完成，避免 iCloud File Provider 给 `.app` 附加破坏签名的元数据。`dist/` 输出 DMG、ZIP 和校验文件；安装脚本会正常退出旧版，然后将应用安装到 `/Applications/Pixel Mirror.app` 并打开。安装目录须可写。
+
+图标是原创矢量绘制，生成代码在 `scripts/generate-app-icon.swift`，为 16–1024 像素分别绘制；打包时自动生成 `.icns`。
+
+## 验证
+
+- **34 项 XCTest 通过**：26 项核心/会话/坐标测试、8 项 macOS 视频/鼠标/动画测试。
+- 合成 H.264 视频解码 60 帧；第二个样本验证 120 帧及横竖屏解码器重建。
+- 模拟设备覆盖 Reverse、Reverse 失败后 Forward 回退、视频、按键、精确资源清理。
+- Pixel 9 Pro USB 真机已验证视频、Mac 点击和滚轮，以及 860×1920 / 1920×860 实时尺寸变化。输入尺寸直接来自解码帧。
+- 动画测试覆盖平滑反向、无过冲、60/120 Hz 一致性和减少动态效果；实际窗口检查展开和收回中间帧。
+
+```sh
+swift run pixelmirror-cli doctor
+swift run pixelmirror-cli verify-server
+swift run pixelmirror-cli decode-stream Tests/Fixtures/real_h264_v5_0_1.bin
+```
+
+`doctor` 仅查询宿主环境、已有 ADB 服务及本地构件，不启动 ADB、不列举或访问手机。测试仅使用本机模拟服务，不接触真实设备。
+
+## 当前边界
+
+完整拖拽/键盘、首次授权、息屏恢复、长时间稳定性及延迟/功耗仍待系统验证。尚未实现音频、无线配对、UHID/完整中文输入、通知及官方独立窗口回退后端。不自动读写 Mac 剪贴板，现有全局 scrcpy 不被替换。
+
+实现分为 `PixelMirrorCore`（协议、ADB、会话与输入）、`PixelMirrorMac`（视频、原生鼠标与动画运动）和 `PixelMirror`（AppKit 窗口与交互）。锁定的第三方构件见 `Tools/dependencies.lock.json`，授权见 [NOTICE](NOTICE)。
+
+[更新说明](docs/releases/0.3.0.md) · [实际状态](docs/PHASE0_STATUS.md) · [架构审查](PLAN_REVIEW.md) · [接手记录](docs/DEVELOPMENT_HANDOFF.md)
