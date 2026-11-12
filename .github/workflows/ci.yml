@@ -10,18 +10,19 @@ jobs:
   build-and-test:
     runs-on: macos-15
     timeout-minutes: 20
-    env:
-      PIXELMIRROR_BUILD_DIR: ${{ runner.temp }}/PixelMirror-build
-      PIXELMIRROR_TEST_DIR: ${{ runner.temp }}/PixelMirror-tests
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
+      - name: Prepare build directories
+        run: |
+          echo "PIXELMIRROR_BUILD_DIR=$RUNNER_TEMP/PixelMirror-build" >> "$GITHUB_ENV"
+          echo "PIXELMIRROR_TEST_DIR=$RUNNER_TEMP/PixelMirror-tests" >> "$GITHUB_ENV"
       - name: Test protocols, video, mouse input and toolbar motion
         run: bash scripts/test.sh
       - name: Build signed app and disk image
         run: |
           bash scripts/build-app.sh
           bash scripts/package-release.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: PixelMirror-macOS
           path: |
