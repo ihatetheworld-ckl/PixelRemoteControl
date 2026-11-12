@@ -79,9 +79,14 @@ public struct MirrorGestures {
 
     private mutating func updateTransformPoints() {
         let x = cos(angle), y = sin(angle)
-        let maxX = min(center.x, CGFloat(size.width - 1) - center.x) / max(0.0001, abs(x))
-        let maxY = min(center.y, CGFloat(size.height - 1) - center.y) / max(0.0001, abs(y))
+        let maxX = CGFloat(size.width - 1) / 2 / max(0.0001, abs(x))
+        let maxY = CGFloat(size.height - 1) / 2 / max(0.0001, abs(y))
         let distance = min(radius * scale, min(maxX, maxY))
+        // Keep expanding near an edge by shifting the pair inward; clipping just one
+        // finger to the edge would otherwise stop a pinch from zooming at all.
+        let insetX = abs(x) * distance, insetY = abs(y) * distance
+        center.x = min(CGFloat(size.width - 1) - insetX, max(insetX, center.x))
+        center.y = min(CGFloat(size.height - 1) - insetY, max(insetY, center.y))
         points = [clamped(CGPoint(x: center.x - x * distance, y: center.y - y * distance)),
                   clamped(CGPoint(x: center.x + x * distance, y: center.y + y * distance))]
     }

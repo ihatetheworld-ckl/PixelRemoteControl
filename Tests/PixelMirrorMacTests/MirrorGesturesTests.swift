@@ -58,7 +58,10 @@ final class MirrorGesturesTests: XCTestCase {
     func testGestureAtCornerAndExtremeMagnificationStayInsideVideo() {
         var gesture = MirrorGestures()
         let corner = ScrcpyPosition(x: 0, y: 0, width: 860, height: 1920)
-        let messages = touches(gesture.transform(at: corner, magnification: 50, rotation: 70, phase: .began))
+        var messages = touches(gesture.transform(at: corner, magnification: 50, phase: .began))
+        XCTAssertGreaterThan(messages[3].2.point.x - messages[2].2.point.x,
+                             2 * (messages[1].2.point.x - messages[0].2.point.x), "Pinching near an edge must still zoom")
+        messages += touches(gesture.transform(at: corner, rotation: 70, phase: .changed))
         for message in messages {
             XCTAssertTrue((0..<860).contains(message.2.point.x))
             XCTAssertTrue((0..<1920).contains(message.2.point.y))
