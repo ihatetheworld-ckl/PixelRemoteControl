@@ -13,7 +13,22 @@ rm -rf "$pixelmirror_app"
 mkdir -p "$pixelmirror_app/Contents/MacOS" "$pixelmirror_app/Contents/Resources/LICENSES"
 swift scripts/generate-app-icon.swift "$pixelmirror_build/icon"
 iconutil -c icns "$pixelmirror_build/icon/AppIcon.iconset" -o "$pixelmirror_build/icon/AppIcon.icns"
+swift scripts/generate-app-icon.swift "$pixelmirror_build/icon-dark" --dark
+iconutil -c icns "$pixelmirror_build/icon-dark/AppIcon.iconset" -o "$pixelmirror_build/icon-dark/AppIconDark.icns"
+mkdir -p "$pixelmirror_build/native-icon"
+xcrun actool Assets/AppIcon.icon --compile "$pixelmirror_build/native-icon" --platform macosx \
+    --minimum-deployment-target 14.0 --app-icon AppIcon \
+    --output-partial-info-plist "$pixelmirror_build/native-icon/Partial.plist" --output-format human-readable-text
+cp "$pixelmirror_build/native-icon/Assets.car" "$pixelmirror_app/Contents/Resources/"
+assetutil --info "$pixelmirror_build/native-icon/Assets.car" > "$pixelmirror_build/native-icon/renditions.json"
+python3 - "$pixelmirror_build/native-icon/renditions.json" <<'PY'
+import json, sys
+items = json.load(open(sys.argv[1]))
+appearances = {item.get('Appearance') for item in items if item.get('AssetType') == 'IconImageStack'}
+assert {'NSAppearanceNameAqua', 'NSAppearanceNameDarkAqua'} <= appearances, 'Missing native light/dark icon appearances'
+PY
 cp "$pixelmirror_build/icon/AppIcon.icns" "$pixelmirror_app/Contents/Resources/"
+cp "$pixelmirror_build/icon-dark/AppIconDark.icns" "$pixelmirror_app/Contents/Resources/"
 cp "$pixelmirror_bin/PixelMirror" "$pixelmirror_app/Contents/MacOS/PixelMirror"
 cp Tools/scrcpy-server-v5.0.1 "$pixelmirror_app/Contents/Resources/"
 cp Tests/Fixtures/real_h264_v5_0_1.bin "$pixelmirror_app/Contents/Resources/"
@@ -27,9 +42,10 @@ cat > "$pixelmirror_app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Pixel Mirror</string>
 <key>CFBundleDisplayName</key><string>Pixel Mirror</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleIconName</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>6</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>

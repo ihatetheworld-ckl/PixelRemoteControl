@@ -1,0 +1,16 @@
+{
+  "fill-specializations": [
+    { "value": { "linear-gradient": ["srgb:0.467,0.875,0.894,1", "srgb:0.204,0.388,0.910,1"] } },
+    { "appearance": "dark", "value": { "linear-gradient": ["srgb:0.157,0.231,0.333,1", "srgb:0.063,0.090,0.145,1"] } }
+  ],
+  "groups": [
+    {
+      "name": "Pixel devices",
+      "layers": [ { "name": "Mirrored Pixel", "image-name": "Devices.png", "glass": false } ],
+      "lighting": "individual",
+      "shadow": { "kind": "neutral", "opacity": 0 },
+      "translucency": { "enabled": false, "value": 0 }
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

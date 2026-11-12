@@ -4,13 +4,13 @@
 
 ## 当前产物
 
-- `dist/PixelMirror-0.3.0-arm64.dmg`、同名 ZIP 和 `SHA256SUMS`：可安装的预览版。本机应用位于 `/Applications/Pixel Mirror.app`。iCloud 不适合直接存放/重签 `.app`；打包脚本在本地缓存签名，再输出 DMG/ZIP。
+- `dist/PixelMirror-0.4.0-arm64.dmg`、同名 ZIP 和 `SHA256SUMS`：可安装的预览版。本机应用位于 `/Applications/Pixel Mirror.app`。iCloud 不适合直接存放/重签 `.app`；打包脚本在本地缓存签名，再输出 DMG/ZIP。
 - `Sources/PixelMirrorCore/`：协议、宿主工具、回环 Socket、ADB 协调与 NativeMirrorSession。
 - `Sources/PixelMirrorMac/`：VideoToolbox 解码与 VideoPipeline。
 - `Sources/PixelMirror/`：AppKit 一体式圆角窗口、顶部向外伸展动画及控制输入。
 - server 在 `Tools/scrcpy-server-v5.0.1`，严格匹配锁定哈希。
 
-当前 0.3.0：34 项测试通过，真实 60 帧及横竖屏 120 帧解码、模拟 Reverse/Forward 通过。已在 Pixel 9 Pro USB 中验证真实视频与 Mac 点击/滚轮。鼠标尺寸来自实际解码帧；工具栏从同一外壳向上连体延伸，采用保留速度的阻尼运动和内外统一连续圆角，画面位置不变。新增原创图标、DMG/ZIP 打包、本机 Applications 安装及 GitHub CI。稳定 Bundle ID 为 `me.ihtw.PixelMirror`。具体边界见 [PHASE0_STATUS.md](PHASE0_STATUS.md)。
+当前 0.4.0：46 项测试通过，真实 60 帧及横竖屏 120 帧解码、模拟 Reverse/Forward 通过。已在 Pixel 9 Pro USB 中验证真实视频与 Mac 点击/滚轮。鼠标尺寸来自实际解码帧；工具栏从同一外壳向上连体延伸，采用保留速度的阻尼运动和内外统一连续圆角，画面位置不变。新增原创图标、DMG/ZIP 打包、本机 Applications 安装及 GitHub CI。本轮修复实时缩放的驱动轴切换和视频隐式动画，加入原生深色图标及双指滑动/捏合/旋转/智能双击，手势入口在“帮助”。物理触摸板完整手感尚未专项验证。稳定 Bundle ID 为 `me.ihtw.PixelMirror`。具体边界见 [PHASE0_STATUS.md](PHASE0_STATUS.md)。
 
 ## 下一条任务
 

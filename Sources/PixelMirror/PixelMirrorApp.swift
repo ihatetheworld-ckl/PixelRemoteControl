@@ -18,7 +18,9 @@ enum PixelMirrorApp {
 @MainActor
 final class MirrorAppDelegate: NSObject, NSApplicationDelegate {
     private var controller: MirrorWindowController?
+    private var adaptiveIcon: AdaptiveAppIcon?
     func applicationDidFinishLaunching(_ notification: Notification) {
+        adaptiveIcon = AdaptiveAppIcon()
         let controller = MirrorWindowController()
         self.controller = controller
         installMenus(controller)
@@ -53,6 +55,11 @@ final class MirrorAppDelegate: NSObject, NSApplicationDelegate {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key); item.target = controller; menu.addItem(item)
         }
         view.submenu = menu; bar.addItem(view)
+        let help = NSMenuItem(title: "帮助", action: nil, keyEquivalent: "")
+        let helpMenu = NSMenu(title: "帮助")
+        let gestures = NSMenuItem(title: "触摸板手势", action: #selector(MirrorWindowController.gestureHelp), keyEquivalent: "")
+        gestures.target = controller; helpMenu.addItem(gestures)
+        help.submenu = helpMenu; bar.addItem(help)
         NSApp.mainMenu = bar
     }
 }
@@ -68,6 +75,7 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUser
     private let shell: PhoneShellView
     private var observation: AnyCancellable?
     private var lastSize: ScrcpyScreenSize?
+    private var resizeAxis = LiveResizeAxis()
     private let bezel = PhoneShellView.bezel
     private let toolbarSpace = PhoneShellView.toolbarSpace
 
@@ -132,9 +140,19 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUser
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         let size = lastSize ?? model.size
         let ratio = CGFloat(max(1, size.width)) / CGFloat(max(1, size.height))
-        let byWidth = abs(frameSize.width - sender.frame.width) >= abs((frameSize.height - sender.frame.height) * ratio)
-        let width = byWidth ? frameSize.width : (frameSize.height - toolbarSpace - 2 * bezel) * ratio + 2 * bezel
+        if !sender.inLiveResize { resizeAxis.reset() }
+        let width = resizeAxis.width(proposed: frameSize, current: sender.frame.size,
+            ratio: ratio, toolbar: toolbarSpace, bezel: bezel)
         return fitted(width: width, size: size)
+    }
+    func windowWillStartLiveResize(_ notification: Notification) {
+        resizeAxis.reset()
+        shell.canvas.cancelPointer()
+        shell.setLiveResizing(true)
+    }
+    func windowDidEndLiveResize(_ notification: Notification) {
+        resizeAxis.reset()
+        shell.setLiveResizing(false)
     }
     func windowDidResignKey(_ notification: Notification) { shell.canvas.cancelPointer() }
     func windowWillClose(_ notification: Notification) { model.disconnect() }
@@ -148,10 +166,18 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUser
     @objc func home() { model.key(3) }
     @objc func recents() { model.key(187) }
     @objc func back() { model.key(4) }
-    @objc func rotatePhone() { model.send(.rotateDevice) }
+    @objc func rotatePhone() { shell.canvas.cancelPointer(); model.send(.rotateDevice) }
     @objc func displayOff() { model.send(.setDisplayPower(on: false)) }
     @objc func displayOn() { model.send(.setDisplayPower(on: true)) }
     @objc func demo() { if !model.active { model.demo() } }
+    @objc func gestureHelp() {
+        shell.canvas.cancelPointer()
+        let alert = NSAlert()
+        alert.messageText = "用触摸板操作 Pixel"
+        alert.informativeText = "双指上下或左右滑动：滑动手机页面\n双指捏合：缩放照片、地图或网页\n双指旋转：在支持的手机应用中旋转内容\n双指轻点（右键）：返回\n双指双轻点（智能缩放）：在手机上双击\n按住 Shift 滑动：横向滑动\n\n手势作用于鼠标所在位置；系统手势按 macOS 设置生效。"
+        alert.addButton(withTitle: "知道了")
+        if let window { alert.beginSheetModal(for: window) }
+    }
     @objc func chooseDevice(_ sender: NSPopUpButton) { model.selected = sender.selectedItem?.representedObject as? String ?? "" }
     @objc func more(_ sender: NSButton) {
         let menu = deviceMenu()
@@ -219,10 +245,12 @@ final class PhoneShellView: NSView {
     private var toolbarTimer: Timer?
     private var lastAnimationTime: CFTimeInterval = 0
     private var toolbarRevealTask: Task<Void, Never>?
+    private var liveResizing = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        layerContentsRedrawPolicy = .duringViewResize
         layer?.backgroundColor = NSColor.clear.cgColor
         addSubview(phoneFrame)
         // The outer shell may extend upwards; the phone image itself never moves or scales with it.
@@ -317,7 +345,12 @@ final class PhoneShellView: NSView {
     }
     override func layout() {
         super.layout()
+        // Commit the video, mask, rim and controls together, with no implicit layer animation.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         canvas.frame = phoneBodyRect.insetBy(dx: Self.bezel, dy: Self.bezel)
+        canvas.layoutSubtreeIfNeeded()
         let innerRadius = max(0, ShellChromeView.radius(for: phoneBodyRect.size) - Self.bezel)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -351,7 +384,7 @@ final class PhoneShellView: NSView {
     override func mouseEntered(with event: NSEvent) { updateHover(event) }
     override func mouseExited(with event: NSEvent) { updateHover(event) }
     private func updateHover(_ event: NSEvent?) {
-        guard !toolbarPinned else { return }
+        guard !toolbarPinned, !liveResizing else { return }
         let windowPoint = window?.convertPoint(fromScreen: NSEvent.mouseLocation) ?? event?.locationInWindow ?? .zero
         let point = convert(windowPoint, from: nil)
         setToolbarVisible(bounds.contains(point) && point.y >= phoneBodyRect.maxY - 18)
@@ -374,6 +407,19 @@ final class PhoneShellView: NSView {
         action()
         toolbarPinned = false
         updateHover(nil)
+    }
+    func setLiveResizing(_ resizing: Bool) {
+        liveResizing = resizing
+        if resizing {
+            toolbarRevealTask?.cancel()
+            stopToolbarTimer()
+            toolbarMotion.setExpanded(toolbarRequested)
+            toolbarMotion.finish()
+            applyToolbarProgress()
+        } else {
+            needsLayout = true
+            updateHover(nil)
+        }
     }
     private var phoneBodyRect: NSRect {
         NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - Self.toolbarSpace))
@@ -421,7 +467,7 @@ final class PhoneShellView: NSView {
         toolbar.alphaValue = opacity * opacity * (3 - 2 * opacity)
         toolbarClip.isHidden = progress == 0
         CATransaction.commit()
-        window?.invalidateShadow()
+        if !liveResizing { window?.invalidateShadow() }
     }
 
     private func stopToolbarTimer() {

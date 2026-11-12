@@ -4,6 +4,8 @@ import Foundation
 // Original vector artwork, rendered at every native macOS icon size (no resampling).
 // Usage: swift scripts/generate-app-icon.swift OUTPUT_DIRECTORY
 let destination = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let dark = CommandLine.arguments.contains("--dark")
+let foregroundOnly = CommandLine.arguments.contains("--foreground-only")
 let iconset = destination.appendingPathComponent("AppIcon.iconset", isDirectory: true)
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 
@@ -25,6 +27,7 @@ func stroke(_ path: NSBezierPath, _ tint: NSColor, _ width: CGFloat) {
 }
 
 func artwork() {
+    if !foregroundOnly {
     let tile = rounded(NSRect(x: 80, y: 80, width: 864, height: 864), 194)
     NSGraphicsContext.saveGraphicsState()
     let tileShadow = NSShadow()
@@ -32,8 +35,10 @@ func artwork() {
     tileShadow.shadowBlurRadius = 22; tileShadow.shadowOffset = NSSize(width: 0, height: -7)
     tileShadow.set(); color(0x4086ED).setFill(); tile.fill()
     NSGraphicsContext.restoreGraphicsState()
-    gradient(tile, [color(0x77DFE4), color(0x4D9EED), color(0x3463E8)])
-    stroke(rounded(NSRect(x: 82, y: 82, width: 860, height: 860), 192), color(0xFFFFFF, 0.45), 3)
+    gradient(tile, dark ? [color(0x283B55), color(0x17253D), color(0x101725)] :
+        [color(0x77DFE4), color(0x4D9EED), color(0x3463E8)])
+    stroke(rounded(NSRect(x: 82, y: 82, width: 860, height: 860), 192), color(0xFFFFFF, dark ? 0.20 : 0.45), 3)
+    }
 
     // Rear device: a dark blue reflection with the Pixel camera visor.
     let rear = rounded(NSRect(x: 282, y: 268, width: 294, height: 540), 62)

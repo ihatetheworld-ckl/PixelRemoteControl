@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   build-and-test:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
@@ -16,7 +16,7 @@ jobs:
         run: |
           echo "PIXELMIRROR_BUILD_DIR=$RUNNER_TEMP/PixelMirror-build" >> "$GITHUB_ENV"
           echo "PIXELMIRROR_TEST_DIR=$RUNNER_TEMP/PixelMirror-tests" >> "$GITHUB_ENV"
-      - name: Test protocols, video, mouse input and toolbar motion
+      - name: Test protocols, video, mouse, gestures and live resize
         run: bash scripts/test.sh
       - name: Build signed app and disk image
         run: |

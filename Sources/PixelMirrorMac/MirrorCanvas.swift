@@ -10,6 +10,7 @@ public final class MirrorCanvas: NSView {
     public var send: ((ScrcpyControlMessage) -> Void)?
     public var onVideoSizeChanged: ((ScrcpyScreenSize) -> Void)?
     private var dragging = false
+    private var gestures = MirrorGestures()
     public override var acceptsFirstResponder: Bool { true }
     public override var mouseDownCanMoveWindow: Bool { false }
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -17,14 +18,27 @@ public final class MirrorCanvas: NSView {
     public override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        layerContentsRedrawPolicy = .duringViewResize
         layer?.backgroundColor = NSColor.black.cgColor
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         video.videoGravity = .resizeAspect
+        video.actions = ["bounds": NSNull(), "position": NSNull(), "transform": NSNull()]
         layer?.addSublayer(video)
     }
     public required init?(coder: NSCoder) { nil }
-    public override func layout() { super.layout(); video.frame = bounds }
+    public override func layout() { super.layout(); updateVideoGeometry() }
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateVideoGeometry()
+    }
+    private func updateVideoGeometry() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        video.frame = bounds
+        video.contentsScale = window?.backingScaleFactor ?? 2
+        CATransaction.commit()
+    }
     public func clear() {
         cancelPointer()
         screenSize = ScrcpyScreenSize(width: 0, height: 0)
@@ -68,6 +82,8 @@ public final class MirrorCanvas: NSView {
                                pressure: action == .up ? 0 : 1, actionButton: 0, buttons: 0))
     }
     public func cancelPointer() {
+        smartTapGeneration = UUID()
+        emit(gestures.cancel())
         if dragging, let position = lastPosition {
             send?(.injectTouchEvent(action: .up, pointerId: ScrcpyPointerID.genericFinger, position: position,
                                    pressure: 0, actionButton: 0, buttons: 0))
@@ -75,21 +91,77 @@ public final class MirrorCanvas: NSView {
         dragging = false; lastPosition = nil
     }
     public override func mouseDown(with event: NSEvent) {
+        cancelPointer()
         window?.makeFirstResponder(self)
         guard position(event) != nil else { return }
         dragging = true; touch(event, action: .down)
     }
     public override func mouseDragged(with event: NSEvent) { if dragging { touch(event, action: .move) } }
     public override func mouseUp(with event: NSEvent) { if dragging { touch(event, action: .up); dragging = false } }
-    public override func rightMouseDown(with event: NSEvent) { key(4) }
+    public override func rightMouseDown(with event: NSEvent) { cancelPointer(); key(4) }
     public override func scrollWheel(with event: NSEvent) {
+        // Android computes its own fling after UP; forwarding macOS momentum too would double it.
+        if !event.momentumPhase.isEmpty { return }
+        let phase = gesturePhase(event)
+        if phase == .ended || phase == .cancelled { emit(gestures.cancel()); return }
         guard let position = position(event) else { return }
+        if event.hasPreciseScrollingDeltas && !event.phase.isEmpty {
+            guard event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 else { return }
+            if dragging { cancelPointer() }
+            smartTapGeneration = UUID()
+            let rect = VideoCoordinateMapper.contentRect(in: bounds, size: screenSize)
+            var x = event.scrollingDeltaX, y = event.scrollingDeltaY
+            if event.modifierFlags.contains(.shift), abs(y) > abs(x) { x = y; y = 0 }
+            emit(gestures.pan(at: position,
+                delta: CGPoint(x: x * CGFloat(screenSize.width) / rect.width,
+                               y: y * CGFloat(screenSize.height) / rect.height), phase: phase))
+            return
+        }
         let scale: Float = event.hasPreciseScrollingDeltas ? 0.05 : 1
         MirrorInputTrace.record("SCROLL source=\(screenSize.width)x\(screenSize.height)")
         send?(.injectScrollEvent(position: position, hScroll: Float(event.scrollingDeltaX) * scale,
                                  vScroll: Float(event.scrollingDeltaY) * scale, buttons: 0))
     }
+    public override func magnify(with event: NSEvent) { transform(event, magnification: event.magnification) }
+    public override func rotate(with event: NSEvent) { transform(event, rotation: CGFloat(event.rotation)) }
+    public override func endGesture(with event: NSEvent) { emit(gestures.cancel()) }
+    private func transform(_ event: NSEvent, magnification: CGFloat = 0, rotation: CGFloat = 0) {
+        let phase = gesturePhase(event)
+        if phase == .ended || phase == .cancelled { emit(gestures.cancel()); return }
+        guard let position = position(event) else { return }
+        if dragging { cancelPointer() }
+        smartTapGeneration = UUID()
+        emit(gestures.transform(at: position, magnification: magnification, rotation: rotation, phase: phase))
+    }
+    public override func smartMagnify(with event: NSEvent) {
+        guard let position = position(event) else { return }
+        cancelPointer()
+        // Smart Zoom is a double tap in the phone app, not a resize of the Mac window.
+        let id = UUID(); smartTapGeneration = id
+        func tap(_ action: AndroidMotionEventAction) {
+            send?(.injectTouchEvent(action: action, pointerId: ScrcpyPointerID.genericFinger, position: position,
+                pressure: action == .up ? 0 : 1, actionButton: 0, buttons: 0))
+        }
+        tap(.down); tap(.up)
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(90))
+            guard let self, self.smartTapGeneration == id, self.screenSize == position.screenSize else { return }
+            self.send?(.injectTouchEvent(action: .down, pointerId: ScrcpyPointerID.genericFinger, position: position,
+                pressure: 1, actionButton: 0, buttons: 0))
+            self.send?(.injectTouchEvent(action: .up, pointerId: ScrcpyPointerID.genericFinger, position: position,
+                pressure: 0, actionButton: 0, buttons: 0))
+        }
+    }
+    private var smartTapGeneration = UUID()
+    private func gesturePhase(_ event: NSEvent) -> MirrorGesturePhase {
+        if event.phase.contains(.cancelled) { return .cancelled }
+        if event.phase.contains(.ended) { return .ended }
+        if event.phase.contains(.began) { return .began }
+        return .changed
+    }
+    private func emit(_ messages: [ScrcpyControlMessage]) { for message in messages { send?(message) } }
     private func key(_ code: UInt32) {
+        cancelPointer()
         send?(.injectKeycode(action: .down, keycode: code, repeatCount: 0, metaState: 0))
         send?(.injectKeycode(action: .up, keycode: code, repeatCount: 0, metaState: 0))
     }

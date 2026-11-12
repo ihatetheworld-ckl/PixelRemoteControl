@@ -103,6 +103,7 @@ final class MirrorModel: ObservableObject {
     }
     func send(_ message: ScrcpyControlMessage) { if active && hasFrame && !replaying { pipeline?.send(message) } }
     func key(_ code: UInt32) {
+        canvas?.cancelPointer()
         send(.injectKeycode(action: .down, keycode: code, repeatCount: 0, metaState: 0))
         send(.injectKeycode(action: .up, keycode: code, repeatCount: 0, metaState: 0))
     }
