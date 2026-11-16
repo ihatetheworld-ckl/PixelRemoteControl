@@ -43,14 +43,23 @@ public final class RunningCommand: @unchecked Sendable {
     private let readGroup = DispatchGroup()
     private var bytes = Data()
 
-    public init(executable: URL, arguments: [String], environment: [String: String]? = nil) throws {
+    public init(executable: URL, arguments: [String], environment: [String: String]? = nil, standardInput: Data? = nil) throws {
+        guard (standardInput?.count ?? 0) <= 4096 else { throw MirrorError.message("命令输入过长") }
         process = Process()
         process.executableURL = executable
         process.arguments = arguments
         process.environment = environment
         process.standardOutput = pipe
         process.standardError = pipe
+        let input = standardInput.map { _ in Pipe() }
+        if let input { process.standardInput = input }
         try process.run()
+        if let input, let standardInput {
+            try? input.fileHandleForReading.close()
+            _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            try? input.fileHandleForWriting.write(contentsOf: standardInput)
+            try? input.fileHandleForWriting.close()
+        }
         try? pipe.fileHandleForWriting.close()
         readGroup.enter()
         DispatchQueue.global(qos: .utility).async { [self] in
@@ -87,9 +96,11 @@ public final class RunningCommand: @unchecked Sendable {
     }
 
     public static func run(_ url: URL, _ args: [String], environment: [String: String]? = nil,
-                           timeout: TimeInterval = 10, token: CancellationToken? = nil) throws -> CommandResult {
+                           timeout: TimeInterval = 10, token: CancellationToken? = nil,
+                           standardInput: Data? = nil) throws -> CommandResult {
         try token?.check()
-        return try RunningCommand(executable: url, arguments: args, environment: environment).wait(timeout: timeout, token: token)
+        return try RunningCommand(executable: url, arguments: args, environment: environment, standardInput: standardInput)
+            .wait(timeout: timeout, token: token)
     }
 }
 
@@ -125,6 +136,8 @@ public struct ADBDevice: Sendable, Equatable, Identifiable {
     public let model: String
     public var id: String { serial }
     public var isReady: Bool { state == "device" }
+    public var isWireless: Bool { serial.contains("._adb-tls-connect._tcp") || (try? WirelessEndpoint(serial)) != nil }
+    public var connectionLabel: String { isWireless ? "Wi-Fi" : "USB" }
 
     public static func parseList(_ output: String) -> [ADBDevice] {
         output.split(whereSeparator: \.isNewline).compactMap { line in

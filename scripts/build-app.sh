@@ -44,13 +44,14 @@ cat > "$pixelmirror_app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIconName</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.0</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSLocalNetworkUsageDescription</key><string>连接用户选择的 Android 调试设备以显示和控制手机画面。</string>
+<key>NSLocalNetworkUsageDescription</key><string>在同一 Wi-Fi 中发现、配对并连接你选择的 Pixel，显示和操作手机画面。</string>
+<key>NSBonjourServices</key><array><string>_adb-tls-connect._tcp</string><string>_adb-tls-pairing._tcp</string></array>
 </dict></plist>
 PLIST
 # Finder/iCloud may add these to a previously opened build. Only clean generated bundle metadata.

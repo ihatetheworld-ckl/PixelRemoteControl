@@ -7,7 +7,8 @@ import PixelMirrorMac
 final class MirrorModel: ObservableObject {
     @Published var devices: [ADBDevice] = []
     @Published var selected = ""
-    @Published var status = "用 USB 连接 Pixel，在手机上允许 USB 调试，然后刷新设备。"
+    @Published var status = "用 USB 连接 Pixel，或通过 Wi-Fi 无线调试连接。"
+    @Published private(set) var connectionLabel = ""
     @Published var active = false
     @Published var refreshing = false
     @Published var hasFrame = false
@@ -26,7 +27,7 @@ final class MirrorModel: ObservableObject {
                 let found = try await Task.detached { try ADBTools.discover().devices() }.value
                 devices = found
                 if !found.contains(where: { $0.serial == selected && $0.isReady }) { selected = found.first(where: \.isReady)?.serial ?? "" }
-                status = found.isEmpty ? "未检测到设备。请连接数据线并开启 USB 调试。" :
+                status = found.isEmpty ? "未检测到设备。请连接 USB，或点击「通过 Wi-Fi 连接」。" :
                     found.contains(where: { $0.state == "unauthorized" }) ? "请在手机上确认 USB 调试授权。" : "选择设备后点击连接。"
             } catch { status = error.localizedDescription }
             refreshing = false
@@ -40,7 +41,7 @@ final class MirrorModel: ObservableObject {
         let mailbox = LatestFrameMailbox { [weak self] frame in
             guard let self, self.generation == id else { return }
             self.canvas?.display(frame)
-            if !self.hasFrame { self.hasFrame = true; self.status = self.replaying ? "本机 H.264 离线回放 · 未连接手机" : "已连接 · 可点击、拖动和滚动；键盘暂支持 ASCII" }
+            if !self.hasFrame { self.hasFrame = true; self.status = self.replaying ? "本机 H.264 离线回放 · 未连接手机" : "\(self.connectionLabel) 已连接 · 可点击、拖动和滚动；键盘暂支持 ASCII" }
         }
         return VideoPipeline(output: { mailbox.submit($0) }, events: { [weak self] event in
             // Only low-frequency session/status messages cross the main actor.
@@ -69,6 +70,7 @@ final class MirrorModel: ObservableObject {
     func connect() {
         guard !active, devices.contains(where: { $0.serial == selected && $0.isReady }) else { return }
         replaying = false
+        connectionLabel = devices.first(where: { $0.serial == selected })?.connectionLabel ?? ""
         let pipeline = makePipeline()
         self.pipeline = pipeline
         let serial = selected
@@ -82,6 +84,16 @@ final class MirrorModel: ObservableObject {
         }
     }
 
+    func connectWireless(_ result: WirelessConnection) {
+        if active && !replaying && selected == result.device.serial {
+            devices = result.devices
+            return
+        }
+        disconnect()
+        devices = result.devices; selected = result.device.serial
+        connect()
+    }
+
     func demo() {
         guard !active else { return }
         let candidates = [Bundle.main.resourceURL?.appendingPathComponent("real_h264_v5_0_1.bin"),
@@ -90,6 +102,8 @@ final class MirrorModel: ObservableObject {
             status = "未找到离线视频样本。请使用 scripts/build-app.sh 构建应用"; return
         }
         replaying = true
+        connectionLabel = ""
+        title = "离线预览"
         let pipeline = makePipeline(); self.pipeline = pipeline
         pipeline.replay(url)
     }

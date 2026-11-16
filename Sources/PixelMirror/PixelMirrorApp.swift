@@ -28,6 +28,7 @@ final class MirrorAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { .terminateNow }
     func applicationWillTerminate(_ notification: Notification) { controller?.model.disconnect() }
 
     private func installMenus(_ controller: MirrorWindowController) {
@@ -38,6 +39,7 @@ final class MirrorAppDelegate: NSObject, NSApplicationDelegate {
         application.addItem(.separator())
         application.addItem(withTitle: "隐藏 Pixel Mirror", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         application.addItem(withTitle: "退出 Pixel Mirror", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        for item in application.items where item.action != nil { item.target = NSApp }
         app.submenu = application
         let device = NSMenuItem(title: "设备", action: nil, keyEquivalent: "")
         device.submenu = controller.deviceMenu()
@@ -70,12 +72,13 @@ final class PhoneWindow: NSWindow {
 }
 
 @MainActor
-final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUserInterfaceValidations {
+final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUserInterfaceValidations, NSMenuDelegate {
     let model = MirrorModel()
     private let shell: PhoneShellView
     private var observation: AnyCancellable?
     private var lastSize: ScrcpyScreenSize?
     private var resizeAxis = LiveResizeAxis()
+    private var wirelessController: WirelessConnectionController?
     private let bezel = PhoneShellView.bezel
     private let toolbarSpace = PhoneShellView.toolbarSpace
 
@@ -109,7 +112,7 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUser
     }
     required init?(coder: NSCoder) { nil }
     private func render() {
-        window?.title = model.title
+        window?.title = model.active && !model.replaying ? "\(model.title) · \(model.connectionLabel)" : model.title
         shell.update(model)
         if !model.hasFrame { applySize(model.size) }
     }
@@ -155,7 +158,7 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUser
         shell.setLiveResizing(false)
     }
     func windowDidResignKey(_ notification: Notification) { shell.canvas.cancelPointer() }
-    func windowWillClose(_ notification: Notification) { model.disconnect() }
+    func windowWillClose(_ notification: Notification) { wirelessController?.close(); model.disconnect() }
 
     @objc func closeWindow() { window?.close() }
     @objc func minimize() { window?.miniaturize(nil) }
@@ -163,6 +166,14 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUser
     @objc func refresh() { model.refresh() }
     @objc func connect() { if model.active { model.disconnect() } else { model.connect() } }
     @objc func disconnect() { model.disconnect() }
+    @objc func wireless() {
+        if let wirelessController, wirelessController.window?.isVisible == true {
+            wirelessController.window?.makeKeyAndOrderFront(nil); return
+        }
+        let controller = WirelessConnectionController { [weak self] result in self?.model.connectWireless(result) }
+        wirelessController = controller
+        controller.showWindow(nil)
+    }
     @objc func home() { model.key(3) }
     @objc func recents() { model.key(187) }
     @objc func back() { model.key(4) }
@@ -187,8 +198,9 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUser
     }
     func deviceMenu() -> NSMenu {
         let menu = NSMenu(title: "设备")
+        menu.delegate = self
         let entries: [(String, Selector)] = [
-            ("刷新设备", #selector(refresh)), ("连接所选 Pixel", #selector(connect)), ("断开连接", #selector(disconnect)),
+            ("刷新设备", #selector(refresh)), ("连接所选 Pixel", #selector(connect)), ("无线连接…", #selector(wireless)), ("断开连接", #selector(disconnect)),
             ("返回", #selector(back)), ("主页", #selector(home)), ("多任务", #selector(recents)),
             ("旋转屏幕", #selector(rotatePhone)), ("关闭手机屏幕显示（未锁屏）", #selector(displayOff)),
             ("点亮手机屏幕", #selector(displayOn)), ("播放离线样本", #selector(demo))
@@ -201,6 +213,7 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate, NSUser
         let status = NSMenuItem(title: model.status, action: nil, keyEquivalent: ""); status.isEnabled = false; menu.addItem(status)
         return menu
     }
+    func menuNeedsUpdate(_ menu: NSMenu) { menu.items.last?.title = model.status }
     func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
         case #selector(home), #selector(recents), #selector(back), #selector(rotatePhone), #selector(displayOff), #selector(displayOn):
@@ -229,6 +242,7 @@ final class PhoneShellView: NSView {
     private let devices = NSPopUpButton()
     private let refresh = ToolbarButton()
     private let connect = NSButton(title: "连接", target: nil, action: nil)
+    private let wireless = NSButton(title: "通过 Wi-Fi 连接…", target: nil, action: nil)
     private let progress = NSProgressIndicator()
     private let toolbarClip = NSView()
     private let toolbar = DragToolbar()
@@ -271,9 +285,10 @@ final class PhoneShellView: NSView {
         refresh.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "刷新设备")
         refresh.toolTip = "刷新设备"; refresh.setAccessibilityLabel("刷新设备")
         connect.bezelStyle = .rounded
+        wireless.bezelStyle = .inline
         connect.contentTintColor = .controlAccentColor
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false
-        for view in [glyph, title, detail, devices, refresh, connect, progress] { placeholder.addSubview(view) }
+        for view in [glyph, title, detail, devices, refresh, connect, wireless, progress] { placeholder.addSubview(view) }
         toolbar.wantsLayer = true
         toolbar.layer?.backgroundColor = NSColor.clear.cgColor
         toolbarClip.wantsLayer = true
@@ -308,6 +323,7 @@ final class PhoneShellView: NSView {
         guard let controller else { return }
         let actions: [(NSControl, Selector)] = [
             (refresh, #selector(MirrorWindowController.refresh)), (connect, #selector(MirrorWindowController.connect)),
+            (wireless, #selector(MirrorWindowController.wireless)),
             (devices, #selector(MirrorWindowController.chooseDevice(_:))),
             (home, #selector(MirrorWindowController.home)), (recents, #selector(MirrorWindowController.recents)),
             (more, #selector(MirrorWindowController.more(_:)))
@@ -321,7 +337,7 @@ final class PhoneShellView: NSView {
         let showingVideo = model.hasFrame && (model.active || model.replaying)
         canvas.isHidden = !showingVideo
         placeholder.isHidden = showingVideo
-        deviceTitle.stringValue = model.title
+        deviceTitle.stringValue = model.active && !model.replaying ? "\(model.title) · \(model.connectionLabel)" : model.title
         title.stringValue = model.active ? "正在连接 Pixel…" : "Pixel 镜像"
         detail.stringValue = model.status
         if listedDevices != model.devices {
@@ -329,7 +345,7 @@ final class PhoneShellView: NSView {
             devices.removeAllItems()
             if listedDevices.isEmpty { devices.addItem(withTitle: "选择 Pixel") }
             for device in listedDevices {
-                devices.addItem(withTitle: device.model + (device.isReady ? "" : " · \(device.state)"))
+                devices.addItem(withTitle: "\(device.model) · \(device.connectionLabel)" + (device.isReady ? "" : " · \(device.state)"))
                 devices.lastItem?.representedObject = device.serial
             }
         }
@@ -365,7 +381,8 @@ final class PhoneShellView: NSView {
         devices.frame = NSRect(x: left, y: center - 91, width: width - 35, height: 27)
         refresh.frame = NSRect(x: left + width - 28, y: center - 91, width: 28, height: 27)
         connect.frame = NSRect(x: bounds.midX - 70, y: center - 135, width: 140, height: 32)
-        progress.frame = NSRect(x: bounds.midX - 8, y: center - 163, width: 16, height: 16)
+        wireless.frame = NSRect(x: bounds.midX - 100, y: center - 170, width: 200, height: 24)
+        progress.frame = NSRect(x: bounds.midX - 8, y: center - 200, width: 16, height: 16)
         toolbarClip.frame = NSRect(x: 8, y: phoneBodyRect.maxY + 1, width: bounds.width - 16, height: 41)
         applyToolbarProgress()
         for (i, button) in traffic.enumerated() { button.setFrameOrigin(NSPoint(x: 11 + CGFloat(i) * 20, y: 11)) }
