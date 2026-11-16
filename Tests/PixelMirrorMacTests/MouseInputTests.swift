@@ -65,11 +65,13 @@ final class MouseInputTests: XCTestCase {
             timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
         canvas.smartMagnify(with: event)
         XCTAssertEqual(packets.count, 2)
+        let cancelled = try XCTUnwrap(canvas.pendingSmartTap)
         canvas.cancelPointer()
-        try await Task.sleep(for: .milliseconds(140))
+        await cancelled.value
         XCTAssertEqual(packets.count, 2, "No delayed second tap after losing focus, resizing or disconnecting")
         canvas.smartMagnify(with: event)
-        try await Task.sleep(for: .milliseconds(140))
+        let completed = try XCTUnwrap(canvas.pendingSmartTap)
+        await completed.value
         XCTAssertEqual(packets.count, 6)
         canvas.clear()
     }

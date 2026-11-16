@@ -82,7 +82,7 @@ public final class MirrorCanvas: NSView {
                                pressure: action == .up ? 0 : 1, actionButton: 0, buttons: 0))
     }
     public func cancelPointer() {
-        smartTapGeneration = UUID()
+        cancelSmartTap()
         emit(gestures.cancel())
         if dragging, let position = lastPosition {
             send?(.injectTouchEvent(action: .up, pointerId: ScrcpyPointerID.genericFinger, position: position,
@@ -108,7 +108,7 @@ public final class MirrorCanvas: NSView {
         if event.hasPreciseScrollingDeltas && !event.phase.isEmpty {
             guard event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 else { return }
             if dragging { cancelPointer() }
-            smartTapGeneration = UUID()
+            cancelSmartTap()
             let rect = VideoCoordinateMapper.contentRect(in: bounds, size: screenSize)
             var x = event.scrollingDeltaX, y = event.scrollingDeltaY
             if event.modifierFlags.contains(.shift), abs(y) > abs(x) { x = y; y = 0 }
@@ -130,7 +130,7 @@ public final class MirrorCanvas: NSView {
         if phase == .ended || phase == .cancelled { emit(gestures.cancel()); return }
         guard let position = position(event) else { return }
         if dragging { cancelPointer() }
-        smartTapGeneration = UUID()
+        cancelSmartTap()
         emit(gestures.transform(at: position, magnification: magnification, rotation: rotation, phase: phase))
     }
     public override func smartMagnify(with event: NSEvent) {
@@ -143,9 +143,10 @@ public final class MirrorCanvas: NSView {
                 pressure: action == .up ? 0 : 1, actionButton: 0, buttons: 0))
         }
         tap(.down); tap(.up)
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(90))
+        pendingSmartTap = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(90)) } catch { return }
             guard let self, self.smartTapGeneration == id, self.screenSize == position.screenSize else { return }
+            self.pendingSmartTap = nil
             self.send?(.injectTouchEvent(action: .down, pointerId: ScrcpyPointerID.genericFinger, position: position,
                 pressure: 1, actionButton: 0, buttons: 0))
             self.send?(.injectTouchEvent(action: .up, pointerId: ScrcpyPointerID.genericFinger, position: position,
@@ -153,6 +154,12 @@ public final class MirrorCanvas: NSView {
         }
     }
     private var smartTapGeneration = UUID()
+    private(set) var pendingSmartTap: Task<Void, Never>?
+    private func cancelSmartTap() {
+        smartTapGeneration = UUID()
+        pendingSmartTap?.cancel()
+        pendingSmartTap = nil
+    }
     private func gesturePhase(_ event: NSEvent) -> MirrorGesturePhase {
         if event.phase.contains(.cancelled) { return .cancelled }
         if event.phase.contains(.ended) { return .ended }
